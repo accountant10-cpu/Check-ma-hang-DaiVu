@@ -49,8 +49,10 @@ let q=num(r[4]);if(p.mode=='C')q*=sz;if(p.skip)q=0;const k=c0+'|'+sz,c=S.map[k]|
 function nhapAll(c){const a=KN.map((_,i)=>sumMap(S.kho[i].map(r=>[r[0],r[c]])));const t={};a.forEach(m=>{for(const k in m)t[k]=(t[k]||0)+m[k]});return{a,t}}
 function plSums(K){const raw={},fix={},src={};for(let i=0;i<NP;i++){S[K][i].rows.forEach(r=>{const c=String(r[0]||'').trim();if(c)raw[c]=(raw[c]||0)+num(r[4])});
 fixPL(K,i).forEach(x=>{if(!x.c)return;fix[x.c]=(fix[x.c]||0)+x.q;if(x.q){const s=src[x.c]=src[x.c]||{},l=KS[K]+(i+1);(s[l]=s[l]||{t:l,tab:(K=='pl'?'p':'q')+i,rows:[]}).rows.push(x.ri)}})}return{raw,fix,src}}
-function checkRows(K){const n=nhapAll(COL[K]).t,p=plSums(K),codes=[...new Set([...Object.keys(n),...Object.keys(p.raw),...Object.keys(p.fix)])].sort();
-return codes.map(c=>{const a=n[c]||0,r=p.raw[c]||0,f=p.fix[c]||0;return[c,a,r,f,Math.round((a-f)*1000)/1000,Object.keys(p.src[c]||{}).join(', '),Object.values(p.src[c]||{})]})}
+function srcK(c){const m={};S.kho.forEach((rows,i)=>{const g={};rows.forEach((r,ri)=>{const k=String(r[0]||'').trim();if(k&&(c?num(r[c]):(num(r[2])||num(r[3]))))(g[k]=g[k]||[]).push(ri)});
+for(const k in g)(m[k]=m[k]||[]).push({t:'K'+(i+1),tab:'k'+i,rows:g[k]})});return m}
+function checkRows(K){const sk=srcK(COL[K]);const n=nhapAll(COL[K]).t,p=plSums(K),codes=[...new Set([...Object.keys(n),...Object.keys(p.raw),...Object.keys(p.fix)])].sort();
+return codes.map(c=>{const a=n[c]||0,r=p.raw[c]||0,f=p.fix[c]||0;return[c,a,r,f,Math.round((a-f)*1000)/1000,(sk[c]||[]).map(l=>l.t).join(', '),Object.keys(p.src[c]||{}).join(', '),Object.values(p.src[c]||{}),sk[c]||[]]})}
 function dupes(K){const sig=[...Array(NP)].map((_,i)=>S[K][i].rows.filter(r=>r[0]).map(r=>r[0]+':'+num(r[4])).sort().join(';')),w=[];
 for(let i=0;i<NP;i++)for(let j=i+1;j<NP;j++)if(sig[i]&&sig[i]==sig[j])w.push(`PL ${LB[K]} ${i+1} trùng hệt PL ${LB[K]} ${j+1} – nên tích "Bỏ qua" ở một sheet`);return w}
 function suggest(){let add=0;['pl','px'].forEach(K=>{const n=nhapAll(COL[K]).t,codes=Object.keys(n);
@@ -74,7 +76,7 @@ function paste(txt,i,j,rows,nc){txt.replace(/\r/g,'').split('\n').filter((l,k,a)
 const pad=rows=>rows.length?rows:Array.from({length:30},()=>[]).map(x=>{rows.push(x);return x});
 function render(){nav();const t=S.tab,tb=$('tb'),k=t[0];tb.innerHTML='';$('msg').innerHTML='';const end=t[1]=='t',K=KEY[k];
 if(t=='kt'){const n=nhapAll(2),x=nhapAll(3),cs=[...new Set([...Object.keys(n.t),...Object.keys(x.t)])].sort();
-table(['Mã',...KN.map(s=>'Nhập '+s),'Tổng nhập',...KN.map(s=>'Xuất '+s),'Tổng xuất'],cs.map(c=>[c,...n.a.map(m=>m[c]||0),n.t[c]||0,...x.a.map(m=>m[c]||0),x.t[c]||0]))}
+const sk=srcK();table(['Mã',...KN.map(s=>'Nhập '+s),'Tổng nhập',...KN.map(s=>'Xuất '+s),'Tổng xuất','Nguồn kho gốc'],cs.map(c=>[c,...n.a.map(m=>m[c]||0),n.t[c]||0,...x.a.map(m=>m[c]||0),x.t[c]||0,(sk[c]||[]).map(l=>l.t).join(', '),sk[c]||[]]),{link:(r,c,row)=>c==9&&row[10].length?row[10]:null})}
 else if(k=='k'){const i=+t[1],rows=S.kho[i];btn('Nhập file Excel',()=>imp('k',i));btn('Thêm 100 dòng',()=>{for(let n=0;n<100;n++)rows.push([]);render()});btn('Xóa sheet',()=>{S.kho[i]=[];save();render()});
 tb.append(` ${rows.filter(r=>r[0]).length} mã`);table(KH,pad(rows),{edit:1,rows})}
 else if((k=='p'||k=='q')&&end){const p=plSums(K),per=[...Array(NP)].map((_,i)=>sumMap(S[K][i].rows.map(r=>[r[0],r[4]])));
@@ -91,7 +93,7 @@ else if(k=='c'){const K2=t[1]=='0'?'pl':'px';let rows=checkRows(K2);const bad=ro
 btn('Gợi ý đổi mã tự động',()=>{const a=suggest();alert('Đã thêm '+a+' gợi ý đổi mã (xem tab 7)');render()},'p');
 const l=document.createElement('label');l.innerHTML='<input type="checkbox"> Chỉ hiện mã lệch';tb.appendChild(l);l.firstChild.checked=window.only;l.firstChild.onchange=function(){window.only=this.checked;render()};
 tb.append(` Tổng ${rows.length} mã | khớp ${rows.length-bad.length} | lệch ${bad.length}`);dupes(K2).forEach(w=>$('msg').insertAdjacentHTML('beforeend','<div class="warn">'+w+'</div>'));
-if(window.only)rows=bad;const nm=K2=='pl'?'PS Nhập':'PS Xuất';table(['Mã',nm+' (kho gốc)','PL chưa sửa','PL đã sửa','Chênh lệch ('+nm+' − PL sửa)','Nguồn PL'],rows,{cls:(r,c,row)=>row[4]===0?'ok':c==4||c==0?'bad':'',link:(r,c,row)=>c==5&&row[6].length?row[6]:null})}
+if(window.only)rows=bad;const nm=K2=='pl'?'PS Nhập':'PS Xuất';table(['Mã',nm+' (kho gốc)','PL chưa sửa','PL đã sửa','Chênh lệch ('+nm+' − PL sửa)','Nguồn kho gốc','Nguồn PL'],rows,{cls:(r,c,row)=>row[4]===0?'ok':c==4||c==0?'bad':'',link:(r,c,row)=>c==5&&row[8].length?row[8]:c==6&&row[7].length?row[7]:null})}
 else if(k=='m'){const ks=Object.keys(S.map);btn('Gợi ý tự động',()=>{suggest();render()},'p');btn('Thêm dòng',()=>{S.map['MÃ|1']='';render()});
 tb.append(' Khóa = mã|dung tích (lít). Sửa cột "Mã đúng" rồi sang tab Kiểm tra.');
 table(['Mã PL | dung tích','Mã đúng (theo kho gốc)'],ks.map(k=>[k,S.map[k]]));
@@ -126,7 +128,7 @@ KN.forEach((k,i)=>A('Kho '+(i+1),[KH,...S.kho[i].filter(r=>r[0])]));A('Tổng h�
 A('Tổng hợp PL '+L,[['Mã','Tổng'],...Object.keys(p.raw).sort().map(c=>[c,p.raw[c]])]);
 for(let i=0;i<NP;i++)A('Sửa '+L+' '+(i+1),[['Mã đã sửa','Mã gốc','Dung tích','SL đã sửa','SL gốc'],...fixPL(K,i).map(y=>[y.c,y.c0,y.sz,y.q,y.q0])]);
 A('Tổng hợp '+L+' đã sửa',[['Mã','Tổng'],...Object.keys(p.fix).sort().map(c=>[c,p.fix[c]])]);
-A('Kiểm tra '+L,[['Mã','Kho gốc','PL chưa sửa','PL đã sửa','Chênh lệch','Nguồn'],...checkRows(K).map(r=>r.slice(0,6))])});XLSX.writeFile(wb,'Check_ma_hang.xlsx')}
+A('Kiểm tra '+L,[['Mã','Kho gốc','PL chưa sửa','PL đã sửa','Chênh lệch','Nguồn kho gốc','Nguồn PL'],...checkRows(K).map(r=>r.slice(0,7))])});XLSX.writeFile(wb,'Check_ma_hang.xlsx')}
 function resetAll(){if(confirm('Xóa toàn bộ dữ liệu đã nhập?')){localStorage.removeItem('chk2');S=load();render()}}
 if(S.gid)$('gl').value=S.gid;render();
 </script></body></html>
