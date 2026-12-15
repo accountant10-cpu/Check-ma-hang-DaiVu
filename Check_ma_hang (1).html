@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check mã hàng hàng tháng</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+body{font:13px Arial,sans-serif;margin:0;background:#f4f5f7;color:#222}
+header{background:#1f3a5f;color:#fff;padding:8px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:16px;margin:0;flex:1}
+button,select{font:inherit;padding:4px 9px;border:1px solid #9aa;border-radius:4px;background:#fff;cursor:pointer}
+button.p{background:#2e7d32;color:#fff;border-color:#2e7d32}
+.g{display:flex;gap:4px;padding:6px 14px 0;background:#e3e8ef;flex-wrap:wrap}
+.g button{border-radius:4px 4px 0 0;border-bottom:0}
+.g button.on{background:#1f3a5f;color:#fff}
+.s{display:flex;gap:4px;padding:5px 14px;background:#fff;flex-wrap:wrap;border-bottom:1px solid #ccd}
+.s button.on{background:#ffd54f;border-color:#c90}
+.tb{padding:7px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.w{margin:0 14px 14px;overflow:auto;max-height:68vh;background:#fff;border:1px solid #ccd}
+table{border-collapse:collapse;width:100%}
+th{position:sticky;top:0;background:#dde3ec;border:1px solid #bbc;padding:4px 6px;text-align:left}
+td{border:1px solid #dde;padding:3px 6px;min-width:60px}
+td.n{text-align:right}
+.ok{background:#c6efce}.bad{background:#ffc000}.chg{background:#c6efce}.new{background:#fff2a8}
+a{color:#0645ad;cursor:pointer;font-weight:bold}
+.note{padding:4px 14px;color:#555}.warn{margin:6px 14px;padding:6px 10px;background:#fff2a8;border:1px solid #c90;border-radius:4px}
+</style></head><body>
+<header><h1>Check mã hàng hàng tháng (Kho gốc ↔ PL nhập / PL xuất)</h1>
+<input id="gl" placeholder="Dán link Google Sheets…" style="width:260px;padding:4px"><button onclick="loadGS()" class="p">Tải từ Google Sheets</button><label><input type="checkbox" id="au" onchange="autoGS()"> tự tải lại 60s</label><button onclick="exportX()">Xuất tất cả ra Excel</button><button onclick="resetAll()">Xóa dữ liệu</button></header>
+<div class="note" id="st">Chưa kết nối Google Sheets (dán link rồi bấm "Tải từ Google Sheets").</div><div class="g" id="g"></div><div class="s" id="s"></div><div class="tb" id="tb"></div><div id="msg"></div>
+<div class="w"><table id="t"></table></div>
+<div class="note">Nhập/sửa dữ liệu trên Google Sheets rồi bấm "Tải từ Google Sheets" (dữ liệu sửa tay trong bảng này sẽ bị ghi đè khi tải lại). Vẫn có thể dán từ Excel hoặc nhập file nếu không dùng Google Sheets.</div>
+<script>
+const KN=['KHO MỚI 2026','Kho Súng 2023','TK MỚI GỬI LINH-KHO'],NP=10,KC=[[1,2,8,10],[3,4,14,15],[1,2,8,10]];
+const mk=()=>Array.from({length:NP},()=>({rows:[],mode:'L',skip:false}));
+let S=load();function load(){try{const s=JSON.parse(localStorage.getItem('chk2'));if(s)return s}catch(e){}
+return{kho:[[],[],[]],pl:mk(),px:mk(),map:{},tab:'k0'}}
+function save(){try{localStorage.setItem('chk2',JSON.stringify(S))}catch(e){}}
+const $=id=>document.getElementById(id);
+const num=x=>{const v=parseFloat(String(x==null?'':x).replace(/,/g,''));return isNaN(v)?0:v};
+const lit=s=>{const m=/([\d.]+)\s*(liter|lit|l\b|kg)/i.exec(s||'');return m?parseFloat(m[1]):1};
+const KEY={p:'pl',f:'pl',q:'px',g:'px'},COL={pl:2,px:3},LB={pl:'nhập',px:'xuất'},KS={pl:'N',px:'X'};
+const mkn=p=>[...Array(NP)].map((_,i)=>p+(i+1));
+const G=[['k','1. Kho gốc',[...KN,'Tổng hợp gốc']],['p','2. PL cần sửa nhập',mkn('PL nhập ').concat('Tổng hợp PL nhập')],['f','3. PL nhập đã sửa',mkn('Sửa nhập ').concat('Tổng hợp nhập đã sửa')],
+['q','4. PL cần sửa xuất',mkn('PL xuất ').concat('Tổng hợp PL xuất')],['g','5. PL xuất đã sửa',mkn('Sửa xuất ').concat('Tổng hợp xuất đã sửa')],['c','6. Kiểm tra chênh lệch',['Nhập: PL nhập ↔ PS Nhập','Xuất: PL xuất ↔ PS Xuất']],['m','7. Bảng đổi mã',['Bảng đổi mã']]];
+const gi=t=>'kpfqgcm'.indexOf(t[0]);
+const KH=['Mã','Tên vật tư','PS Nhập','PS Xuất'],PH=['Mã','Mô tả','Dung tích / quy cách','Đóng gói','Số lượng'];
+function sumMap(rows){const m={};rows.forEach(r=>{const c=String(r[0]||'').trim();if(c)m[c]=(m[c]||0)+num(r[1])});return m}
+function fixPL(K,i){const p=S[K][i],out=[];p.rows.forEach((r,ri)=>{const c0=String(r[0]||'').trim(),sz=lit(r[2]);if(!c0&&!num(r[4]))return;
+let q=num(r[4]);if(p.mode=='C')q*=sz;if(p.skip)q=0;const k=c0+'|'+sz,c=S.map[k]||S.map[c0]||c0;out.push({c,c0,q,q0:num(r[4]),sz,r,ri})});return out}
+function nhapAll(c){const a=KN.map((_,i)=>sumMap(S.kho[i].map(r=>[r[0],r[c]])));const t={};a.forEach(m=>{for(const k in m)t[k]=(t[k]||0)+m[k]});return{a,t}}
+function plSums(K){const raw={},fix={},src={};for(let i=0;i<NP;i++){S[K][i].rows.forEach(r=>{const c=String(r[0]||'').trim();if(c)raw[c]=(raw[c]||0)+num(r[4])});
+fixPL(K,i).forEach(x=>{if(!x.c)return;fix[x.c]=(fix[x.c]||0)+x.q;if(x.q){const s=src[x.c]=src[x.c]||{},l=KS[K]+(i+1);(s[l]=s[l]||{t:l,tab:(K=='pl'?'p':'q')+i,rows:[]}).rows.push(x.ri)}})}return{raw,fix,src}}
+function checkRows(K){const n=nhapAll(COL[K]).t,p=plSums(K),codes=[...new Set([...Object.keys(n),...Object.keys(p.raw),...Object.keys(p.fix)])].sort();
+return codes.map(c=>{const a=n[c]||0,r=p.raw[c]||0,f=p.fix[c]||0;return[c,a,r,f,Math.round((a-f)*1000)/1000,Object.keys(p.src[c]||{}).join(', '),Object.values(p.src[c]||{})]})}
+function dupes(K){const sig=[...Array(NP)].map((_,i)=>S[K][i].rows.filter(r=>r[0]).map(r=>r[0]+':'+num(r[4])).sort().join(';')),w=[];
+for(let i=0;i<NP;i++)for(let j=i+1;j<NP;j++)if(sig[i]&&sig[i]==sig[j])w.push(`PL ${LB[K]} ${i+1} trùng hệt PL ${LB[K]} ${j+1} – nên tích "Bỏ qua" ở một sheet`);return w}
+function suggest(){let add=0;['pl','px'].forEach(K=>{const n=nhapAll(COL[K]).t,codes=Object.keys(n);
+for(let i=0;i<NP;i++)S[K][i].rows.forEach(r=>{const c=String(r[0]||'').trim();if(!c||n[c]!==undefined)return;const sz=lit(r[2]),k=c+'|'+sz;if(S.map[k]||S.map[c])return;
+const u=c.toUpperCase().replace(/\s/g,'');let cand=codes.filter(x=>{const y=x.toUpperCase().replace(/\s/g,'');return y==u||y.startsWith(u+'_')||(u.slice(0,2).match(/A[GN]/)&&y.slice(0,2).match(/A[GN]/)&&y.slice(2)==u.slice(2))});
+if(cand.length>1){const tk=String(sz).replace('.','');const b=cand.filter(x=>(x.split('_').pop()||'').toLowerCase().replace(/l$/,'')==tk);if(b.length)cand=b}
+if(cand.length>1){const q=num(r[4])*(S[K][i].mode=='C'?sz:1);cand.sort((a,b)=>Math.abs(n[a]-q)-Math.abs(n[b]-q))}
+if(cand.length){S.map[k]=cand[0];add++}})});save();return add}
+function nav(){$('g').innerHTML='';G.forEach((g,i)=>{const b=document.createElement('button');b.textContent=g[1];b.className=gi(S.tab)==i?'on':'';
+b.onclick=()=>go(g[0]+'0');$('g').appendChild(b)});
+$('s').innerHTML='';const g=G[gi(S.tab)];if(g[0]=='m')return;g[2].forEach((nm,j)=>{const id=g[0]+('kpfqg'.includes(g[0])&&j==g[2].length-1?'t':j),b=document.createElement('button');b.textContent=nm;b.className=S.tab==id?'on':'';b.onclick=()=>go(id);$('s').appendChild(b)})}
+function go(t){S.tab=t;save();render()}
+function btn(txt,fn,cls){const b=document.createElement('button');b.textContent=txt;b.onclick=fn;if(cls)b.className=cls;$('tb').appendChild(b);return b}
+function table(h,rows,o={}){const t=$('t');t.innerHTML='';const hr=t.insertRow();h.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.appendChild(th)});
+rows.slice(0,3000).forEach((r,i)=>{const tr=t.insertRow();h.forEach((_,j)=>{const td=tr.insertCell();td.textContent=r[j]==null?'':r[j];if(typeof r[j]=='number')td.className='n';
+if(o.cls){const c=o.cls(i,j,r);if(c)td.className+=' '+c}
+if(o.link){const L=o.link(i,j,r);if(L){td.textContent='';L.forEach((l,k)=>{if(k)td.append(', ');const a=document.createElement('a');a.href='#';a.textContent=l.t;a.title='Mở sheet, dòng '+l.rows.map(x=>x+1).join(', ');a.onclick=e=>{e.preventDefault();goRow(l.tab,l.rows[0])};td.appendChild(a)})}}
+if(o.edit){td.contentEditable=true;td.oninput=()=>{o.rows[i][j]=td.textContent;save()};td.onpaste=e=>{e.preventDefault();paste(e.clipboardData.getData('text'),i,j,o.rows,h.length)}}})})}
+function goRow(tab,row){S.tab=tab;save();render();const tr=$('t').rows[row+1];if(tr){tr.scrollIntoView({block:'center'});const o=tr.style.background;tr.style.background='#ffd54f';setTimeout(()=>tr.style.background=o,4000)}}
+function paste(txt,i,j,rows,nc){txt.replace(/\r/g,'').split('\n').filter((l,k,a)=>l!==''||k<a.length-1).forEach((l,k)=>{while(rows.length<=i+k)rows.push([]);l.split('\t').forEach((v,m)=>{if(j+m<nc)rows[i+k][j+m]=v.trim()})});save();render()}
+const pad=rows=>rows.length?rows:Array.from({length:30},()=>[]).map(x=>{rows.push(x);return x});
+function render(){nav();const t=S.tab,tb=$('tb'),k=t[0];tb.innerHTML='';$('msg').innerHTML='';const end=t[1]=='t',K=KEY[k];
+if(t=='kt'){const n=nhapAll(2),x=nhapAll(3),cs=[...new Set([...Object.keys(n.t),...Object.keys(x.t)])].sort();
+table(['Mã',...KN.map(s=>'Nhập '+s),'Tổng nhập',...KN.map(s=>'Xuất '+s),'Tổng xuất'],cs.map(c=>[c,...n.a.map(m=>m[c]||0),n.t[c]||0,...x.a.map(m=>m[c]||0),x.t[c]||0]))}
+else if(k=='k'){const i=+t[1],rows=S.kho[i];btn('Nhập file Excel',()=>imp('k',i));btn('Thêm 100 dòng',()=>{for(let n=0;n<100;n++)rows.push([]);render()});btn('Xóa sheet',()=>{S.kho[i]=[];save();render()});
+tb.append(` ${rows.filter(r=>r[0]).length} mã`);table(KH,pad(rows),{edit:1,rows})}
+else if((k=='p'||k=='q')&&end){const p=plSums(K),per=[...Array(NP)].map((_,i)=>sumMap(S[K][i].rows.map(r=>[r[0],r[4]])));
+table(['Mã',...[...Array(NP)].map((_,i)=>'PL '+LB[K]+' '+(i+1)),'Tổng'],Object.keys(p.raw).sort().map(c=>[c,...per.map(m=>m[c]||0),p.raw[c]]))}
+else if(k=='p'||k=='q'){const i=+t[1],p=S[K][i],rows=p.rows;btn('Nhập file Excel',()=>imp(K,i));btn('Thêm 100 dòng',()=>{for(let n=0;n<100;n++)rows.push([]);render()});btn('Xóa sheet',()=>{p.rows=[];save();render()});
+const s=document.createElement('select');s.innerHTML='<option value="L">SL đã là LÍT</option><option value="C">SL là CAN/HỘP → nhân dung tích ra lít</option>';s.value=p.mode;s.onchange=()=>{p.mode=s.value;save()};tb.appendChild(s);
+const l=document.createElement('label');l.innerHTML='<input type="checkbox"> Bỏ qua (PL trùng)';const c=l.firstChild;c.checked=p.skip;c.onchange=()=>{p.skip=c.checked;save()};tb.appendChild(l);
+table(PH,pad(rows),{edit:1,rows})}
+else if((k=='f'||k=='g')&&end){const p=plSums(K);table(['Mã','Tổng đã sửa'],Object.keys(p.fix).sort().map(c=>[c,p.fix[c]]))}
+else if(k=='f'||k=='g'){const i=+t[1],f=fixPL(K,i),n=nhapAll(COL[K]).t;if(S[K][i].skip)$('msg').innerHTML='<div class="warn">Sheet này đang để "Bỏ qua" nên SL = 0.</div>';
+table(['Mã đã sửa','Mã gốc','Dung tích','SL đã sửa','SL gốc','Ghi chú'],f.map(x=>[x.c,x.c0,x.sz,x.q,x.q0,[x.c!=x.c0?'đổi mã':'',x.q!=x.q0?'đổi SL':'',n[x.c]===undefined?'mã không có trong kho gốc':''].filter(Boolean).join('; ')]),
+{cls:(r,c,row)=>{const x=f[r];return c==0&&x.c!=x.c0?'chg':c==3&&x.q!=x.q0?'chg':c==5&&row[5].includes('không có')?'bad':''}})}
+else if(k=='c'){const K2=t[1]=='0'?'pl':'px';let rows=checkRows(K2);const bad=rows.filter(r=>r[4]!==0);
+btn('Gợi ý đổi mã tự động',()=>{const a=suggest();alert('Đã thêm '+a+' gợi ý đổi mã (xem tab 7)');render()},'p');
+const l=document.createElement('label');l.innerHTML='<input type="checkbox"> Chỉ hiện mã lệch';tb.appendChild(l);l.firstChild.checked=window.only;l.firstChild.onchange=function(){window.only=this.checked;render()};
+tb.append(` Tổng ${rows.length} mã | khớp ${rows.length-bad.length} | lệch ${bad.length}`);dupes(K2).forEach(w=>$('msg').insertAdjacentHTML('beforeend','<div class="warn">'+w+'</div>'));
+if(window.only)rows=bad;const nm=K2=='pl'?'PS Nhập':'PS Xuất';table(['Mã',nm+' (kho gốc)','PL chưa sửa','PL đã sửa','Chênh lệch ('+nm+' − PL sửa)','Nguồn PL'],rows,{cls:(r,c,row)=>row[4]===0?'ok':c==4||c==0?'bad':'',link:(r,c,row)=>c==5&&row[6].length?row[6]:null})}
+else if(k=='m'){const ks=Object.keys(S.map);btn('Gợi ý tự động',()=>{suggest();render()},'p');btn('Thêm dòng',()=>{S.map['MÃ|1']='';render()});
+tb.append(' Khóa = mã|dung tích (lít). Sửa cột "Mã đúng" rồi sang tab Kiểm tra.');
+table(['Mã PL | dung tích','Mã đúng (theo kho gốc)'],ks.map(k=>[k,S.map[k]]));
+[...$('t').rows].slice(1).forEach((tr,i)=>{const k=ks[i];tr.cells[1].contentEditable=true;tr.cells[1].oninput=()=>{S.map[k]=tr.cells[1].textContent.trim();if(!S.map[k])delete S.map[k];save()}})}}
+function imp(kind,i){const f=document.createElement('input');f.type='file';f.accept='.xlsx,.xls,.csv';f.onchange=()=>{const r=new FileReader();r.onload=e=>{const wb=XLSX.read(e.target.result,{type:'array'});let sh=wb.SheetNames[0];
+if(wb.SheetNames.length>1){const a=prompt('Chọn sheet (nhập số):\n'+wb.SheetNames.map((s,j)=>(j+1)+') '+s).join('\n'),'1');sh=wb.SheetNames[(+a||1)-1]||sh}
+const d=XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1,defval:''});kind=='k'?impK(d,i):impP(d,i,kind)};r.readAsArrayBuffer(f.files[0])};f.click()}
+function parseK(d,i){const[c,nm,qn,qx]=KC[i];return d.filter(r=>String(r[c]).trim()&&(num(r[qn])||num(r[qx]))).map(r=>[String(r[c]).trim(),r[nm],num(r[qn]),num(r[qx])])}
+function impK(d,i){S.kho[i]=parseK(d,i);save();render();alert('Đã nhập '+S.kho[i].length+' mã có PS Nhập hoặc PS Xuất')}
+function parseP(d){let h=d.findIndex(r=>/full description/i.test(r[1])),c=1,nm=2,sz=3,pk=4,qc=-1,st;const F=(re)=>d[h].findIndex(x=>re.test(String(x).trim()));
+if(h>=0){qc=F(/quantity/i);if(qc<0)qc=6;st=h+2}
+else{h=d.findIndex((r,ri)=>ri<30&&r.some(x=>/^mã|code/i.test(String(x).trim()))&&r.some(x=>/số lượng|^sl|quantity|qty/i.test(String(x).trim())));if(h<0)return null;
+c=F(/^mã|code/i);qc=F(/số lượng|^sl|quantity|qty/i);nm=F(/tên|mô tả|description/i);sz=F(/quy cách|dung tích|size/i);pk=F(/đóng gói|pack/i);st=h+1}
+const rows=[];for(let r=st;r<d.length;r++){const x=d[r];if(/total|tổng/i.test(x[0]+x[c]))break;if(String(x[c]).trim()&&!(st==h+2&&String(x[0]).trim())&&num(x[qc]))rows.push([String(x[c]).trim(),nm<0?'':x[nm],sz<0?'':x[sz],pk<0?'':x[pk],num(x[qc])])}return rows}
+function impP(d,i,K){const rows=parseP(d);if(!rows){alert('Không tìm thấy dòng tiêu đề (cần cột Mã và Số lượng). Hãy dán trực tiếp vào bảng.');return}S[K][i].rows=rows;save();render();alert('Đã nhập '+rows.length+' dòng')}
+// ---- Google Sheets
+let timer;const sid=()=>{const v=$('gl').value.trim(),m=/\/d\/([\w-]+)/.exec(v);return m?m[1]:v};
+async function gs(id,name){const r=await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(name)}`);if(!r.ok)throw new Error(r.status);const t=await r.text();if(/^\s*<(!doctype|html)/i.test(t))throw new Error('html');
+const wb=XLSX.read(t,{type:'string'});return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''})}
+async function loadGS(){const id=sid();if(!id){alert('Hãy dán link Google Sheets');return}S.gid=id;$('st').textContent='Đang tải…';const ok=[],bad=[];
+const job=async(n,fn)=>{try{fn(await gs(id,n));ok.push(n)}catch(e){bad.push(n)}};const T=[];
+KN.forEach((_,i)=>T.push(job('Kho'+(i+1),d=>S.kho[i]=parseK(d,i))));
+for(let i=0;i<NP;i++){T.push(job('PLN'+(i+1),d=>{const r=parseP(d);S.pl[i].rows=r||[]}));T.push(job('PLX'+(i+1),d=>{const r=parseP(d);S.px[i].rows=r||[]}))}
+T.push(job('DoiMa',d=>{const m={};d.forEach(r=>{const k=String(r[0]).trim(),v=String(r[1]).trim();if(k&&v&&!/^mã/i.test(k))m[k]=v});if(Object.keys(m).length)S.map=m}));
+T.push(job('CauHinh',d=>d.forEach(r=>{const m=/^PL([NX])(\d+)$/i.exec(String(r[0]).trim());if(!m)return;const p=S[m[1].toUpperCase()=='N'?'pl':'px'][+m[2]-1];if(!p)return;p.mode=/c/i.test(r[1])?'C':'L';p.skip=/^(1|x|true|có|co)$/i.test(String(r[2]).trim())})));
+await Promise.all(T);save();render();const t=new Date().toLocaleTimeString('vi-VN');
+$('st').innerHTML=`Đã tải lúc ${t}: ${ok.length} tab OK`+(bad.length?` | <b style="color:#c60">không đọc được: ${bad.join(', ')}</b> (kiểm tra tên tab và quyền chia sẻ "Bất kỳ ai có đường liên kết")`:'')}
+function autoGS(){clearInterval(timer);if($('au').checked&&sid())timer=setInterval(loadGS,60000)}
+function exportX(){const wb=XLSX.utils.book_new(),A=(n,r)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r),n.slice(0,31)),n=nhapAll(2),x=nhapAll(3);
+KN.forEach((k,i)=>A('Kho '+(i+1),[KH,...S.kho[i].filter(r=>r[0])]));A('Tổng hợp gốc',[['Mã','Tổng nhập','Tổng xuất'],...[...new Set([...Object.keys(n.t),...Object.keys(x.t)])].sort().map(c=>[c,n.t[c]||0,x.t[c]||0])]);
+['pl','px'].forEach(K=>{const L=LB[K],p=plSums(K);for(let i=0;i<NP;i++)A('PL '+L+' '+(i+1),[PH,...S[K][i].rows.filter(r=>r[0])]);
+A('Tổng hợp PL '+L,[['Mã','Tổng'],...Object.keys(p.raw).sort().map(c=>[c,p.raw[c]])]);
+for(let i=0;i<NP;i++)A('Sửa '+L+' '+(i+1),[['Mã đã sửa','Mã gốc','Dung tích','SL đã sửa','SL gốc'],...fixPL(K,i).map(y=>[y.c,y.c0,y.sz,y.q,y.q0])]);
+A('Tổng hợp '+L+' đã sửa',[['Mã','Tổng'],...Object.keys(p.fix).sort().map(c=>[c,p.fix[c]])]);
+A('Kiểm tra '+L,[['Mã','Kho gốc','PL chưa sửa','PL đã sửa','Chênh lệch','Nguồn'],...checkRows(K).map(r=>r.slice(0,6))])});XLSX.writeFile(wb,'Check_ma_hang.xlsx')}
+function resetAll(){if(confirm('Xóa toàn bộ dữ liệu đã nhập?')){localStorage.removeItem('chk2');S=load();render()}}
+if(S.gid)$('gl').value=S.gid;render();
+</script></body></html>
